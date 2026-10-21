@@ -1,0 +1,204 @@
+#+TITLE: Gwisp: A Gwent-Inspired Card Engine in Common Lisp
+#+SUBTITLE: Project Proposal
+#+AUTHOR: Mikolaj Gawrys
+#+DATE:
+#+OPTIONS: toc:nil num:nil ':t
+#+LATEX_CLASS: article
+#+LATEX_CLASS_OPTIONS: [11pt,a4paper]
+#+LATEX_HEADER: \usepackage[margin=2.5cm]{geometry}
+#+LATEX_HEADER: \usepackage{booktabs}
+#+LATEX_HEADER: \usepackage{tabularx}
+#+LATEX_HEADER: \usepackage{parskip}
+#+LATEX_HEADER: \usepackage{needspace}
+#+LATEX_HEADER: \setlength{\emergencystretch}{3em}
+#+LATEX_HEADER: \hypersetup{hidelinks}
+
+* Title and description
+
+Given the recent remaster of /The Witcher 3/, and my love for the franchise, I thought it would be a great idea to implement a small copy of the original Gwent in Lisp.
+
+The original Gwent is quite simple: two players battle against each other using field units across
+three rows (melee, ranged, siege) over a best-of-three match. Each round goes to
+whoever has the higher total power when both players have passed.
+
+The project can be split into two main parts:
+
+- *The engine:* board state, round and match flow, card rules, a terminal interface, and a simple computer opponent.
+- *The DSL:* a macro-based DSL in which every card and deck is
+  defined declaratively. The engine contains no card-specific code and all cards
+  live in separate files written only in the DSL.
+
+* Motivation
+
+Card games, Gwent included, are rule systems full of exceptions, and Lisp has unusually
+direct tools for expressing, modifying, and working with such exceptions. Plenty of card game engines
+struggle with three problems that map one-to-one onto Lisp features:
+
+#+ATTR_LATEX: :environment tabularx :width \textwidth :align >{\raggedright\arraybackslash}p{0.36\textwidth}>{\raggedright\arraybackslash}X :booktabs t :float nil
+| Problem | Lisp answer                                                                                                               |
+|-----------------------------------------------------------------------------------------------------+----------------------------------------------------------------------------------------------------------------------------------|
+| Hundreds of cards, each with its own behaviour, would bloat the engine                              | Macros: cards are defined in a DSL that expands into ordinary CLOS code, so the engine never mentions individual cards           |
+|-----------------------------------------------------------------------------------------------------+----------------------------------------------------------------------------------------------------------------------------------|
+| Interactions depend on several objects at once (this card, on this row, against this unit type)     | CLOS multiple dispatch on all arguments, not just the first                                                                      |
+|-----------------------------------------------------------------------------------------------------+----------------------------------------------------------------------------------------------------------------------------------|
+| Effects interrupt and replace other effects ("prevent this destruction", "choose a card to revive") | The condition/restart system: low-level rules offer recovery options, higher-level code chooses one, without unwinding the stack |
+
+In Java or Python, the same design needs a separate scripting language or
+interpreter for cards, a visitor pattern for multi-object dispatch, and
+carefully crafted callback interfaces passed around every function. Here each
+of these is a built-in language feature. The project therefore showcases
+features that are central to Lisp and rare elsewhere, rather than
+general-purpose code that happens to be written in Lisp.
+
+* Enabling features
+
+** Macros: the card-definition DSL
+
+Both cards and decks are written declaratively:
+
+#+begin_src lisp
+(defunit blue-belts-commando
+  :power 4 :row melee :traits (bond))
+
+(defunit field-surgeon
+  :power 5 :row ranged :traits (medic)
+  :on-deploy (revive (choose-card (graveyard self)
+                                   :filter (and unit (not hero)))))
+
+(defspecial piercing-frost
+  :kind weather :affects (melee))
+
+(defdeck northern-kingdoms
+  :faction north
+  :cards ((piercing-frost 2) (field-surgeon 1) ...))
+#+end_src
+
+*How:* =defunit= expands into a class definition combining the listed traits, a method for the deploy hook, and registration in a global card
+registry. 
+
+*Why:* the engine contains no card-specific code. Creating a card simply means writing up a small DSL macro, without touching the engine code.
+
+** Conditions and restarts: choices and interrupts
+
+*Choices.* Every rule that needs a decision (which card a medic revives, which
+unit a decoy swaps) offers restarts:
+
+#+begin_src lisp
+(defun revive (candidates)
+  (restart-case (signal 'choice-required :options candidates :kind :revive)
+    (choose (card) (play-from-graveyard card))
+    (skip () nil)))
+#+end_src
+
+The game loop installs a different handler per player type: the *human*
+handler prints options and invokes =choose= with the selection, the *AI*
+handler evaluates options and invokes =choose= directly, and a *scripted*
+handler picks predetermined options for deterministic tests. The rules code
+never knows who is deciding, and it does not need to.
+
+*Interrupts.* Destruction (e.g. scorch) signals =card-would-be-destroyed= with
+a =prevent= restart. Hero cards install a handler that invokes it, so the
+scorch code needs no special cases.
+
+*Events.* =card-played=, =unit-destroyed= and =round-ended= are signalled;
+muster, spy draws and faction passives react through handlers.
+
+*Why:* ordinary exceptions unwind the stack, losing the context needed to
+resume. Restarts separate /who decides/ (top level) from /how recovery
+happens/ (low level), which is exactly the structure of card game interrupts.
+
+** CLOS: multiple inheritance and multiple dispatch
+
+Card traits (=hero=, =spy=, =medic=, =agile=, =bond=, =muster=) are mixin
+classes combined freely by =defunit=. Playing a card dispatches on both the
+card type and the target row:
+
+#+begin_src lisp
+(defgeneric play (card row player))
+(defmethod play ((c spy) row player) ...)        ; goes to the opponent's side
+(defmethod play ((c agile) (r ranged-row) p) ...)
+#+end_src
+
+=:before= and =:after= methods add cross-cutting behaviour (logging,
+triggering events) without touching the primary methods.
+
+* Architecture
+
+The engine is split so that card content, rules and decision-making never
+depend on each other directly. 
+
+#+LATEX: \needspace{26\baselineskip}
+#+begin_example
++----------------+       +----------------+       +----------------+
+|  cards/*.lisp  |------>|    dsl.lisp    |------>|   model.lisp   |
+| card and deck  |       | defunit,       |       | classes,       |
+| files (DSL)    |       | defspecial,    |       | mixins, board  |
++----------------+       | defdeck        |       | state          |
+                         +----------------+       +----------------+
+                                                     ^         ^
+                                             updates |         | reads
++----------------+       +----------------+          |         |
+|   game.lisp    |------>|   rules.lisp   |----------+ +----------------+
+| round and turn | calls | card rules,    |            |  render.lisp   |
+| loop, passing  |       | signals events |            | terminal board |
++----------------+       +----------------+            | view           |
+        |                    |        ^                +----------------+
+        | installs    signal |        | invoke-restart
+        | handlers   choice- |        | choose
+        |           required v        |
+        |              +-------------------------+
+        +------------->|  players.lisp           |
+                       |  decision handlers:     |
+                       |  human, AI or scripted; |
+                       |  each picks a restart   |
+                       +-------------------------+
+#+end_example
+
+Card files are expanded by the DSL into classes in the model. The game loop
+installs the handlers for the current player and calls the rules. When a rule
+needs a decision, it signals a condition; the handler picks a restart, and
+execution resumes inside the rule where it stopped.
+
+* Scope
+
+** Must-have
+
+- *Board and match flow:* three rows per side, hand, deck, graveyard; best of
+  three rounds; passing; round and match win (a tied round costs both players
+  a life)
+- *Card mechanics:* weather and clear weather, horn, hero, spy, medic, muster,
+  bond, scorch, decoy
+- *DSL:* =defunit= (normal units and heroes), =defspecial= (non-unit cards like weather, spells), =defdeck=; all cards defined outside the
+  engine 
+- *Restart-based choices* with three handlers: human, AI, scripted (tests)
+- *Content:* two playable decks of about 25 cards each
+- *Opponent:* greedy AI (plays its highest-value card; passes when
+  sufficiently ahead or hopelessly behind, so a simple rule-based agent)
+- *Interface:* text-based board rendering in the terminal
+
+** Nice-to-have
+
+- Faction passives (e.g. draw a card on round win, win tied rounds, keep one
+  unit between rounds)
+- Leader cards with a once-per-match ability
+- Smarter AI that looks ahead by invoking restarts on a copied board
+- Mechanics from standalone (non W3) Gwent: deploy, order and deathwish abilities
+- Hot-reload demonstration: rebalancing a card from the REPL mid-match (cheating showcase ;p)
+  
+** Out of scope
+
+- Graphical interface or card art
+- Any form of multiplayer
+
+* Potential challenges
+
+#+ATTR_LATEX: :environment tabularx :width \textwidth :align >{\raggedright\arraybackslash}p{0.42\textwidth}>{\raggedright\arraybackslash}X :booktabs t :float nil
+| Challenge                                                                                                                    | Mitigation                                                                                               |
+|------------------------------------------------------------------------------------------------------------------------------+----------------------------------------------------------------------------------------------------------|
+| *Trigger ordering.* Several handlers may react to one signal; =handler-bind= order follows dynamic nesting, which is fragile | One dispatcher handler runs registered card triggers in an explicit priority order                       |
+|------------------------------------------------------------------------------------------------------------------------------+----------------------------------------------------------------------------------------------------------|
+| *Power calculation order.* Weather, bond and horn must apply in a fixed sequence                                             | Similar to trigger ordering, explicit ordered pipeline of modifier functions |
+|------------------------------------------------------------------------------------------------------------------------------+----------------------------------------------------------------------------------------------------------|
+| *Overusing conditions* where return values suffice                                                                           | Conditions only for choices, interrupts and events; ordinary failures are plain return values            |
+|------------------------------------------------------------------------------------------------------------------------------+----------------------------------------------------------------------------------------------------------|
+| *Terminal UI consuming time*                                                                                                 | Plain text rendering first, colours added last; worst case either drop or some LLM help |
