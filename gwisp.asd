@@ -1,0 +1,8 @@
+;;;; gwisp.asd
+
+(defsystem "gwisp"
+  :description "A Gwent-inspired card engine with a card-definition DSL."
+  :serial t
+  :components ((:module "src"
+                :serial t
+                :components ((:file "package")))))
