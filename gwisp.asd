@@ -5,4 +5,5 @@
   :serial t
   :components ((:module "src"
                 :serial t
-                :components ((:file "package")))))
+                :components ((:file "package")
+                             (:file "model")))))
