@@ -89,3 +89,34 @@
 
 (defun row-of (card)
   (find-if (lambda (row) (member card (row-cards row))) (all-rows)))
+
+;;; ------------------------------------------------------------------
+;;; Power
+
+(defun weathered-p (row)
+  (some (lambda (w) (member (row-kind row) (affects w)))
+        (game-weather *game*)))
+
+(defgeneric power (card row)
+  (:documentation "The power CARD currently counts for on ROW."))
+
+(defmethod power ((c unit-card) row)
+  ;; The order matters: weather, then bond, then horn.
+  (let ((p (base-power c)))
+    (when (weathered-p row)
+      (setf p (min p 1)))
+    (when (typep c 'bond)
+      (setf p (* p (count (card-name c) (row-cards row) :key #'card-name))))
+    (when (row-horn row)
+      (setf p (* p 2)))
+    p))
+
+(defmethod power ((c hero) row)
+  ;; Heroes ignore every modifier.
+  (base-power c))
+
+(defun row-total (row)
+  (loop for c in (row-cards row) sum (power c row)))
+
+(defun player-total (player)
+  (loop for row in (player-rows player) sum (row-total row)))
