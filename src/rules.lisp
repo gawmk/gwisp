@@ -1,0 +1,96 @@
+;;;; rules.lisp — choices, playing cards, destruction
+;;;;
+;;;; Nothing in here knows about individual cards; rules dispatch on the
+;;;; trait and kind classes from model.lisp.
+
+(in-package #:gwisp)
+
+;;; ------------------------------------------------------------------
+;;; Choices
+;;;
+;;; A rule that needs a decision signals CHOICE-REQUIRED and offers two
+;;; restarts, CHOOSE and SKIP.  It does not know who decides: the handler
+;;; installed by the game loop (human, AI or scripted) picks the restart.
+
+(define-condition choice-required (condition)
+  ((player :initarg :player :reader choice-player)
+   (kind :initarg :kind :reader choice-kind
+         :documentation "What is being decided: :TURN, :ROW, :REVIVE, ...")
+   (options :initarg :options :reader choice-options)
+   (can-skip :initarg :can-skip :reader choice-can-skip)))
+
+(defun ask (player kind options &key can-skip)
+  "Return the option chosen for PLAYER, or NIL if skipped or no options."
+  (cond ((null options) nil)
+        ((and (null (rest options)) (not can-skip)) (first options))
+        (t (restart-case
+               (progn
+                 (signal 'choice-required :player player :kind kind
+                                          :options options :can-skip can-skip)
+                 (error "Nobody answered the ~s choice for ~a." kind (player-name player)))
+             (choose (option)
+               (assert (member option options) () "~s is not an option." option)
+               option)
+             (skip ()
+               nil)))))
+
+;;; ------------------------------------------------------------------
+;;; Playing cards
+
+(defun draw (player n)
+  (loop repeat n
+        while (player-deck player)
+        do (setf (player-hand player)
+                 (append (player-hand player) (list (pop (player-deck player)))))))
+
+(defun free-horn-rows (player)
+  (remove-if #'row-horn (player-rows player)))
+
+(defun playable-p (card player)
+  (or (not (typep card 'horn))
+      (free-horn-rows player)))
+
+(defgeneric pick-row (card player)
+  (:documentation "Which of PLAYER's rows CARD goes to, or NIL."))
+
+(defmethod pick-row ((c card) player)
+  nil)
+
+(defmethod pick-row ((c unit-card) player)
+  (player-row player (row-kind c)))
+
+(defmethod pick-row ((c horn) player)
+  (player-row player (ask player :row (mapcar #'row-kind (free-horn-rows player)))))
+
+;;; PLAY dispatches on both the card and the row (NIL for cards without one).
+
+(defgeneric play (card row player))
+
+(defmethod play ((c unit-card) row player)
+  (setf (card-owner c) player)
+  (setf (row-cards row) (append (row-cards row) (list c))))
+
+(defmethod play ((c horn) row player)
+  (setf (card-owner c) player
+        (row-horn row) c))
+
+(defmethod play ((c weather) (row null) player)
+  (setf (card-owner c) player)
+  (push c (game-weather *game*)))
+
+(defmethod play ((c clear-weather) (row null) player)
+  (dolist (w (game-weather *game*))
+    (push w (player-graveyard (card-owner w))))
+  (setf (game-weather *game*) '())
+  (push c (player-graveyard player)))
+
+(defgeneric on-deploy (card)
+  (:documentation "Runs after CARD has been played.  DEFUNIT can add methods.")
+  (:method ((c card)) nil))
+
+(defun play-card (card player)
+  (let ((*player* player))
+    (setf (player-hand player) (remove card (player-hand player)))
+    (log-msg "~a plays ~a." (player-name player) (card-title card))
+    (play card (pick-row card player) player)
+    (on-deploy card)))

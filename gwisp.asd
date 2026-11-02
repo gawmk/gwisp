@@ -7,4 +7,5 @@
                 :serial t
                 :components ((:file "package")
                              (:file "model")
-                             (:file "dsl")))))
+                             (:file "dsl")
+                             (:file "rules")))))
