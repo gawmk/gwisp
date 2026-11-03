@@ -70,6 +70,12 @@
   (setf (card-owner c) player)
   (setf (row-cards row) (append (row-cards row) (list c))))
 
+(defmethod play ((c spy) row player)
+  ;; A spy goes to the opponent's side, and its player draws two cards.
+  (let ((enemy (opponent player)))
+    (call-next-method c (player-row enemy (row-kind c)) enemy)
+    (draw player 2)))
+
 (defmethod play ((c horn) row player)
   (setf (card-owner c) player
         (row-horn row) c))
