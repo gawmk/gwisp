@@ -100,3 +100,16 @@
     (log-msg "~a plays ~a." (player-name player) (card-title card))
     (play card (pick-row card player) player)
     (on-deploy card)))
+
+(defun revive (card)
+  "Take CARD out of its graveyard and play it for the acting player."
+  (when card
+    (setf (player-graveyard (card-owner card))
+          (remove card (player-graveyard (card-owner card))))
+    (play-card card *player*)))
+
+;;; The medic's ability.  A card can replace it with its own :ON-DEPLOY.
+(defmethod on-deploy ((self medic))
+  (revive (choose-card (graveyard self)
+                       :filter (and unit (not hero))
+                       :kind :revive)))
