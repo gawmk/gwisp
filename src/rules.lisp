@@ -35,6 +35,37 @@
                nil)))))
 
 ;;; ------------------------------------------------------------------
+;;; Destruction
+;;;
+;;; Before a card is destroyed, CARD-WOULD-BE-DESTROYED is signalled with a
+;;; PREVENT restart.  The rule doing the destroying (e.g. scorch) does not
+;;; check for heroes; a handler does.
+
+(define-condition card-would-be-destroyed (condition)
+  ((card :initarg :card :reader doomed-card)))
+
+(defun destroy (card)
+  (restart-case
+      (progn
+        (signal 'card-would-be-destroyed :card card)
+        (let ((row (row-of card)))
+          (setf (row-cards row) (remove card (row-cards row)))
+          (push card (player-graveyard (card-owner card)))
+          (log-msg "~a is destroyed." (card-title card))))
+    (prevent ()
+      (log-msg "~a resists." (card-title card)))))
+
+(defun scorch-board ()
+  "Destroy every unit that has the highest power on the board."
+  (let* ((units (loop for row in (all-rows)
+                      append (loop for c in (row-cards row)
+                                   collect (cons c (power c row)))))
+         (top (reduce #'max units :key #'cdr :initial-value 0)))
+    (when (plusp top)
+      (loop for (c . p) in units
+            when (= p top) do (destroy c)))))
+
+;;; ------------------------------------------------------------------
 ;;; Playing cards
 
 (defun draw (player n)
@@ -70,6 +101,12 @@
   (setf (card-owner c) player)
   (setf (row-cards row) (append (row-cards row) (list c))))
 
+(defmethod play ((c spy) row player)
+  ;; A spy goes to the opponent's side, and its player draws two cards.
+  (let ((enemy (opponent player)))
+    (call-next-method c (player-row enemy (row-kind c)) enemy)
+    (draw player 2)))
+
 (defmethod play ((c horn) row player)
   (setf (card-owner c) player
         (row-horn row) c))
@@ -84,6 +121,10 @@
   (setf (game-weather *game*) '())
   (push c (player-graveyard player)))
 
+(defmethod play ((c scorch) (row null) player)
+  (scorch-board)
+  (push c (player-graveyard player)))
+
 (defgeneric on-deploy (card)
   (:documentation "Runs after CARD has been played.  DEFUNIT can add methods.")
   (:method ((c card)) nil))
@@ -94,3 +135,16 @@
     (log-msg "~a plays ~a." (player-name player) (card-title card))
     (play card (pick-row card player) player)
     (on-deploy card)))
+
+(defun revive (card)
+  "Take CARD out of its graveyard and play it for the acting player."
+  (when card
+    (setf (player-graveyard (card-owner card))
+          (remove card (player-graveyard (card-owner card))))
+    (play-card card *player*)))
+
+;;; The medic's ability.  A card can replace it with its own :ON-DEPLOY.
+(defmethod on-deploy ((self medic))
+  (revive (choose-card (graveyard self)
+                       :filter (and unit (not hero))
+                       :kind :revive)))
