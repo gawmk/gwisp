@@ -9,4 +9,5 @@
                              (:file "model")
                              (:file "dsl")
                              (:file "rules")
-                             (:file "render")))))
+                             (:file "render")
+                             (:file "players")))))
