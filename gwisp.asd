@@ -10,4 +10,5 @@
                              (:file "dsl")
                              (:file "rules")
                              (:file "render")
-                             (:file "players")))))
+                             (:file "players")
+                             (:file "game")))))
