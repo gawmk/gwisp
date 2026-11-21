@@ -9,7 +9,7 @@
     (coerce v 'list)))
 
 (defun make-match (deck-1 controller-1 deck-2 controller-2
-                   &key (names '("Player" "Computer")))
+                   &key (names '("You" "Computer")))
   (let ((players (list (make-instance 'player :name (first names) :controller controller-1)
                        (make-instance 'player :name (second names) :controller controller-2))))
     (loop for p in players
@@ -85,3 +85,22 @@
         (let ((alive (remove-if-not (lambda (p) (plusp (player-lives p)))
                                     (game-players game))))
           (if alive (first alive) :draw))))))
+
+(defun main ()
+  (let ((*log* *standard-output*)
+        (*random-state* (make-random-state t)))
+    (format t "Gwisp~%~%Choose your deck:~%")
+    (loop for (name) in *decks*
+          for i from 1
+          do (format t "  ~d) ~:(~a~)~%" i (substitute #\Space #\- (symbol-name name))))
+    (format t "> ")
+    (finish-output)
+    (let* ((n (or (parse-integer (or (read-line *standard-input* nil nil) "") :junk-allowed t) 1))
+           (mine (car (nth (1- (max 1 (min n (length *decks*)))) *decks*)))
+           (theirs (or (car (find mine *decks* :key #'car :test-not #'eq)) mine))
+           (game (make-match mine (make-instance 'human-controller)
+                             theirs (make-instance 'ai-controller)))
+           (result (play-match game)))
+      (format t "~&~a~%" (cond ((eq result :quit) "Bye.")
+                               ((eq result :draw) "The match is a draw.")
+                               (t (format nil "~a wins the match!" (player-name result))))))))
