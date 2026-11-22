@@ -9,7 +9,7 @@
     (coerce v 'list)))
 
 (defun make-match (deck-1 controller-1 deck-2 controller-2
-                   &key (names '("You" "Computer")))
+                   &key (names '("Player" "Computer")))
   (let ((players (list (make-instance 'player :name (first names) :controller controller-1)
                        (make-instance 'player :name (second names) :controller controller-2))))
     (loop for p in players
