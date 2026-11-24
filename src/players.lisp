@@ -130,6 +130,9 @@
         (lead (- (player-total me) (player-total (opponent me)))))
     (cond ((null best) :pass)
           ((and (player-passed-p (opponent me)) (plusp lead)) :pass)
+          ;; Far enough ahead, or too far behind to bother this round.
+          ((>= lead 15) :pass)
+          ((and (<= lead -20) (> (player-lives me) 1)) :pass)
           ((<= (score best me) 0) :pass)
           (t best))))
 
