@@ -4,7 +4,7 @@
 
 (defspecial piercing-frost :kind weather :affects (melee))
 (defspecial rolling-fog    :kind weather :affects (ranged))
-(defspecial torrential-rain :kind weather :affects (siege))
+(defspecial heavy-rain     :kind weather :affects (siege))
 (defspecial clear-skies    :kind clear-weather)
 (defspecial war-horn       :kind horn)
 (defspecial inferno        :kind scorch)
