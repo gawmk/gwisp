@@ -35,7 +35,7 @@
           (court-sorceress 1)
           (grey-wanderer 1)
           (piercing-frost 1)
-          (torrential-rain 1)
+          (heavy-rain 1)
           (clear-skies 1)
           (war-horn 1)
           (inferno 1)))
