@@ -1,10 +1,12 @@
 #!/bin/sh
 # Usage: ./run.sh          play against the computer
+#        ./run.sh test     run the test suite
 cd "$(dirname "$0")" || exit 1
 
 case "${1:-play}" in
   play) form='(gwisp:main)' ;;
-  *) echo "usage: $0 [play]" >&2; exit 2 ;;
+  test) form='(asdf:test-system :gwisp)' ;;
+  *) echo "usage: $0 [play|test]" >&2; exit 2 ;;
 esac
 
 exec sbcl --noinform --non-interactive \
