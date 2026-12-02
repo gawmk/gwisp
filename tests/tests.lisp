@@ -43,13 +43,28 @@
         (assert (= 6 (player-total a)))
         (assert (equal '(champion) (mapcar #'card-name (player-graveyard a)))))))
 
-  ;; Scorch: heroes resist through the PREVENT restart.
+  ;; Scorch skips heroes: with a hero as the strongest card, the strongest
+  ;; non-hero units burn instead (both sides, ties included).
   (let ((game (new-game)))
     (with-handlers (game)
       (destructuring-bind (a b) (game-players game)
         (put b 'champion)
+        (put b 'grunt)
+        (put a 'grunt)
         (put a 'burn)
-        (assert (= 10 (player-total b))))))
+        (assert (= 10 (player-total b)))
+        (assert (= 0 (player-total a)))
+        (assert (equal '(champion) (mapcar #'card-name (row-cards (player-row b :melee))))))))
+
+  ;; Heroes resist destruction from any effect through the PREVENT restart.
+  (let ((game (new-game)))
+    (with-handlers (game)
+      (destructuring-bind (a b) (game-players game)
+        (declare (ignore a))
+        (put b 'champion)
+        (destroy (first (row-cards (player-row b :melee))))
+        (assert (= 10 (player-total b)))
+        (assert (null (player-graveyard b))))))
 
   ;; Whole matches between two AIs finish.
   (dotimes (i 20)

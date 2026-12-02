@@ -114,13 +114,8 @@
   (reduce #'max (free-horn-rows player) :key #'row-total :initial-value 0))
 
 (defmethod score ((c scorch) player)
-  (let* ((units (loop for row in (all-rows)
-                      append (loop for u in (row-cards row)
-                                   collect (cons u (power u row)))))
-         (top (reduce #'max units :key #'cdr :initial-value 0)))
-    (loop for (u . p) in units
-          when (and (= p top) (plusp p) (not (typep u 'hero)))
-            sum (if (eq (card-owner u) player) (- p) p))))
+  (loop for (u . p) in (scorch-targets)
+        sum (if (eq (card-owner u) player) (- p) p)))
 
 (defun best-card (cards player)
   (first (sort (copy-list cards) #'> :key (lambda (c) (score c player)))))
